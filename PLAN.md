@@ -1,0 +1,6 @@
+# APEX HORIZON — Roadmap
+
+1. **Phase 1 — done.** Vite/React/TS scaffold, fixed-step loop with interpolation, streaming 64 m terrain chunks (3 LODs, pooled, skirts) for one forest biome, instanced trees, sky + fog + sun shadows, Trail Hatch mesh, raycast physics (spring-damper, surface grip, handbrake, boost, 6-speed auto), chase/hood/cinematic camera, adaptive resolution, quality presets, minimal HUD and pause menu.
+2. **Phase 2.** Blend 5 biomes (desert canyon, forest, snow pass, coastal highway, neon city) on low-frequency noise inside `biomeAt`/`heightAt`/`surfaceAt`. Seeded road splines carved into `heightAt`, with dirt tracks branching off. Reset-to-nearest-road. Meshes for all 5 cars. Garage with a 3D turntable, animated stat bars and a live paint picker (`store/garage.ts` already persists the selection).
+3. **Phase 3.** Loading screen (progress + tips), title screen with a spline flythrough behind a left-aligned glass menu, radial SVG speedometer, heading-up canvas minimap with cached road tiles, boost speed-lines, ~10 min day/night with headlights, pooled particles (dust, snow, tire smoke), WebAudio engine (2 detuned saws + lowpass tied to rpm), tire screech and wind.
+4. **Phase 4.** Perf pass toward ≤150 draw calls and ≤300k tris, half-res bloom on High, dual-thumb touch zones, gamepad polish, and `netlify.toml` SPA redirect plus cache headers.
