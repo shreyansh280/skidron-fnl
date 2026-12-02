@@ -1,7 +1,7 @@
 // HUD snapshot (written by the engine at 10 Hz) + session flags shared between engine and UI.
 import { create } from 'zustand';
 import type { CameraMode } from '../engine/camera';
-import type { Surface } from '../world/terrain';
+import type { Biome, Surface } from '../world/terrain';
 
 export interface HudSnapshot {
   speedKmh: number;
@@ -11,6 +11,7 @@ export interface HudSnapshot {
   boostActive: boolean;
   boostLocked: boolean;
   surface: Surface;
+  biome: Biome;
   fps: number;
   resScale: number;
   camera: CameraMode;
@@ -24,6 +25,7 @@ export const useHud = create<HudSnapshot>(() => ({
   boostActive: false,
   boostLocked: false,
   surface: 'dirt',
+  biome: 'forest',
   fps: 60,
   resScale: 1,
   camera: 'chase',

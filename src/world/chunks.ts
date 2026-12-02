@@ -1,7 +1,8 @@
 // Streaming 64 m terrain chunks: 3 LODs with skirts, pooled meshes, budgeted rebuilds.
-import { BufferAttribute, BufferGeometry, Color, Mesh, Sphere, Vector3, type Material, type Scene } from 'three';
-import { clamp, smoothstep } from './noise';
-import { heightAt, tintAt, wetnessAt } from './terrain';
+import { BufferAttribute, BufferGeometry, Color, Mesh, PlaneGeometry, ShaderMaterial, Sphere, Vector3, type Material, type Scene } from 'three';
+import { clamp, lerp, smoothstep } from './noise';
+import { biomeAt, heightAt, seaLevel, tintAt, wetnessAt } from './terrain';
+import { roadAt } from './roads';
 
 export const CHUNK_SIZE = 64;
 const LOD_SEGS = [32, 16, 8] as const;
@@ -88,8 +89,16 @@ export class ChunkManager {
   private ccz = 1e9;
   private dirty = true;
   private readonly allMeshes: Mesh[] = [];
+  private readonly water: Mesh;
 
-  constructor(private readonly scene: Scene, private readonly material: Material, private radius: number) {}
+  constructor(private readonly scene: Scene, private readonly material: Material, private radius: number) {
+    const waterMaterial = new ShaderMaterial({ transparent: true, depthWrite: false, uniforms: { uTime: { value: 0 } }, vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }', fragmentShader: 'uniform float uTime; varying vec2 vUv; void main() { float wave = sin((vUv.x + uTime * 0.025) * 18.0) * 0.025; gl_FragColor = vec4(0.12, 0.42, 0.52, 0.72 + wave); }' });
+    this.water = new Mesh(new PlaneGeometry(2200, 2200), waterMaterial);
+    this.water.rotation.x = -Math.PI / 2;
+    this.water.position.y = seaLevel();
+    this.water.renderOrder = 1;
+    scene.add(this.water);
+  }
 
   setRadius(r: number): void {
     if (r !== this.radius) {
@@ -103,6 +112,8 @@ export class ChunkManager {
   }
 
   update(px: number, pz: number, budget: number): void {
+    ((this.water.material as ShaderMaterial).uniforms.uTime.value as number) += 1 / 60;
+    this.water.position.x = px; this.water.position.z = pz;
     const cx = Math.floor(px / CHUNK_SIZE);
     const cz = Math.floor(pz / CHUNK_SIZE);
     if (cx !== this.ccx || cz !== this.ccz || this.dirty) {
@@ -166,6 +177,8 @@ export class ChunkManager {
     geo.setAttribute('position', new BufferAttribute(new Float32Array(t.vcount * 3), 3));
     geo.setAttribute('normal', new BufferAttribute(new Float32Array(t.vcount * 3), 3));
     geo.setAttribute('color', new BufferAttribute(new Float32Array(t.vcount * 3), 3));
+    geo.setAttribute('terrainData', new BufferAttribute(new Float32Array(t.vcount * 4), 4));
+    geo.setAttribute('terrainSurface', new BufferAttribute(new Float32Array(t.vcount), 1));
     geo.setIndex(t.index);
     geo.boundingSphere = new Sphere(new Vector3(), 1);
     const mesh = new Mesh(geo, this.material);
@@ -204,9 +217,13 @@ export class ChunkManager {
     const posA = geo.getAttribute('position') as BufferAttribute;
     const norA = geo.getAttribute('normal') as BufferAttribute;
     const colA = geo.getAttribute('color') as BufferAttribute;
+    const dataA = geo.getAttribute('terrainData') as BufferAttribute;
+    const surfaceA = geo.getAttribute('terrainSurface') as BufferAttribute;
     const pos = posA.array as Float32Array;
     const nor = norA.array as Float32Array;
     const col = colA.array as Float32Array;
+    const data = dataA.array as Float32Array;
+    const surface = surfaceA.array as Float32Array;
     for (let j = 0; j <= n; j++) {
       for (let i = 0; i <= n; i++) {
         const v = (j * row + i) * 3;
@@ -221,6 +238,7 @@ export class ChunkManager {
         nor[v] = nx; nor[v + 1] = ny; nor[v + 2] = nz;
         const wx = x0 + i * step;
         const wz = z0 + j * step;
+        const road = roadAt(wx, wz);
         const tint = tintAt(wx, wz);
         let r = GRASS_A.r + (GRASS_B.r - GRASS_A.r) * tint;
         let g = GRASS_A.g + (GRASS_B.g - GRASS_A.g) * tint;
@@ -230,8 +248,18 @@ export class ChunkManager {
         const mud = smoothstep(0.3, 0.42, wetnessAt(wx, wz));
         r += (MUD.r - r) * mud; g += (MUD.g - g) * mud; b += (MUD.b - b) * mud;
         const rock = smoothstep(0.12, 0.3, 1 - ny);
+        const asphalt = road && road.distance < road.shoulder * 0.72 && road.kind === 'highway' ? 1 : 0;
+        const biome = biomeAt(wx, wz);
+        if (asphalt) { r = 0.12; g = 0.14; b = 0.15; }
+        if (biome === 'snow') { r = lerp(r, 0.82, 0.7); g = lerp(g, 0.88, 0.7); b = lerp(b, 0.92, 0.7); }
         r += (ROCK.r - r) * rock; g += (ROCK.g - g) * rock; b += (ROCK.b - b) * rock;
         col[v] = clamp(r, 0, 1); col[v + 1] = clamp(g, 0, 1); col[v + 2] = clamp(b, 0, 1);
+        const di = (j * row + i) * 4;
+        data[di] = clamp(1 - mud - rock - asphalt, 0, 1);
+        data[di + 1] = mud;
+        data[di + 2] = rock;
+        data[di + 3] = clamp(high, 0, 1);
+        surface[j * row + i] = asphalt;
       }
     }
     const grid = row * row;
@@ -242,11 +270,16 @@ export class ChunkManager {
         pos[si] = pos[gi]; pos[si + 1] = pos[gi + 1] - SKIRT; pos[si + 2] = pos[gi + 2];
         nor[si] = nor[gi]; nor[si + 1] = nor[gi + 1]; nor[si + 2] = nor[gi + 2];
         col[si] = col[gi]; col[si + 1] = col[gi + 1]; col[si + 2] = col[gi + 2];
+        const dg = gi / 3 * 4; const ds = si / 3 * 4;
+        data[ds] = data[dg]; data[ds + 1] = data[dg + 1]; data[ds + 2] = data[dg + 2]; data[ds + 3] = data[dg + 3];
+        surface[grid + e * row + k] = surface[edgeIndex(e, k, n)];
       }
     }
     posA.needsUpdate = true;
     norA.needsUpdate = true;
     colA.needsUpdate = true;
+    dataA.needsUpdate = true;
+    surfaceA.needsUpdate = true;
     const half = CHUNK_SIZE / 2;
     const hh = (maxH - minH) / 2 + SKIRT;
     const bs = geo.boundingSphere;
@@ -264,6 +297,9 @@ export class ChunkManager {
       this.scene.remove(m);
       m.geometry.dispose();
     }
+    this.scene.remove(this.water);
+    this.water.geometry.dispose();
+    (this.water.material as ShaderMaterial).dispose();
     this.allMeshes.length = 0;
     this.active.clear();
   }

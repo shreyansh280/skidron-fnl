@@ -10,12 +10,14 @@ export interface PresetConfig {
   bloom: boolean;
   particles: number;
   antialias: boolean;
+  texRes: number;
+  grass: boolean;
 }
 
 export const PRESETS: Readonly<Record<QualityPreset, PresetConfig>> = {
-  low: { ringRadius: 3, treeRadius: 2, shadows: false, shadowMapSize: 512, maxPixelRatio: 1, bloom: false, particles: 0.4, antialias: false },
-  medium: { ringRadius: 4, treeRadius: 3, shadows: true, shadowMapSize: 1024, maxPixelRatio: 1.25, bloom: false, particles: 0.7, antialias: true },
-  high: { ringRadius: 5, treeRadius: 3, shadows: true, shadowMapSize: 2048, maxPixelRatio: 1.5, bloom: true, particles: 1, antialias: true },
+  low: { ringRadius: 3, treeRadius: 2, shadows: false, shadowMapSize: 512, maxPixelRatio: 1, bloom: false, particles: 0.4, antialias: false, texRes: 128, grass: false },
+  medium: { ringRadius: 4, treeRadius: 3, shadows: true, shadowMapSize: 1024, maxPixelRatio: 1.25, bloom: false, particles: 0.7, antialias: true, texRes: 256, grass: true },
+  high: { ringRadius: 5, treeRadius: 3, shadows: true, shadowMapSize: 2048, maxPixelRatio: 1.5, bloom: true, particles: 1, antialias: true, texRes: 512, grass: true },
 };
 
 export class AdaptiveResolution {

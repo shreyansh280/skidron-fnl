@@ -1,6 +1,6 @@
 // Game orchestrator: renderer, world streaming, vehicle, camera, adaptive quality; state lives outside React.
 import {
-  ACESFilmicToneMapping, DirectionalLight, Fog, HemisphereLight, MeshStandardMaterial, PCFSoftShadowMap,
+  ACESFilmicToneMapping, DirectionalLight, Fog, HemisphereLight, MeshStandardMaterial, PCFSoftShadowMap, Vector2,
   PerspectiveCamera, Scene, WebGLRenderer,
 } from 'three';
 import { useGarage } from '../store/garage';
@@ -12,6 +12,12 @@ import { Vehicle } from '../vehicle/physics';
 import { ChunkManager } from '../world/chunks';
 import { Props } from '../world/props';
 import { Sky } from '../world/sky';
+import { biomeAt } from '../world/terrain';
+import { nearestRoadPoint } from '../world/roads';
+import { createTerrainTextures, TERRAIN_TILE_SCALE } from '../world/textures';
+import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { CameraRig } from './camera';
 import { Input } from './input';
 import { FixedLoop } from './loop';
@@ -19,13 +25,16 @@ import { AdaptiveResolution, PRESETS, type PresetConfig, type QualityPreset } fr
 
 export class Game {
   private readonly renderer: WebGLRenderer;
+  private readonly composer: EffectComposer;
+  private readonly bloomPass: UnrealBloomPass;
+  private readonly resetPoint = { x: 0, z: 0, yaw: 0 };
   private readonly scene = new Scene();
   private readonly camera = new PerspectiveCamera(62, 1, 0.1, 1600);
   private readonly rig: CameraRig;
   private readonly input = new Input();
   private readonly loop: FixedLoop;
   private readonly adaptive = new AdaptiveResolution();
-  private readonly terrainMat = new MeshStandardMaterial({ vertexColors: true, roughness: 0.96, metalness: 0 });
+  private readonly terrainMat: MeshStandardMaterial;
   private readonly chunks: ChunkManager;
   private readonly props: Props;
   private readonly sky: Sky;
@@ -45,6 +54,7 @@ export class Game {
     this.renderer = new WebGLRenderer({ antialias: this.preset.antialias, powerPreference: 'high-performance', stencil: false });
     this.renderer.toneMapping = ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.08;
+    this.renderer.outputColorSpace = 'srgb';
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = PCFSoftShadowMap;
     const el = this.renderer.domElement;
@@ -52,8 +62,23 @@ export class Game {
     el.style.width = '100%';
     el.style.height = '100%';
     container.appendChild(el);
+    this.composer = new EffectComposer(this.renderer);
+    this.composer.addPass(new RenderPass(this.scene, this.camera));
+    this.bloomPass = new UnrealBloomPass(new Vector2(1, 1), 0.28, 0.45, 0.82);
+    this.composer.addPass(this.bloomPass);
 
     this.sky = new Sky(this.scene);
+    const textures = createTerrainTextures(this.preset.texRes);
+    this.terrainMat = new MeshStandardMaterial({ vertexColors: true, roughness: 0.96, metalness: 0 });
+    this.terrainMat.onBeforeCompile = (shader) => {
+      shader.uniforms.uDirt = { value: textures.dirt }; shader.uniforms.uMud = { value: textures.mud };
+      shader.uniforms.uGrass = { value: textures.grass }; shader.uniforms.uRock = { value: textures.rock };
+      shader.uniforms.uMoss = { value: textures.moss }; shader.uniforms.uTile = { value: TERRAIN_TILE_SCALE };
+      shader.uniforms.uAsphalt = { value: textures.asphalt };
+      shader.vertexShader = `attribute vec4 terrainData; attribute float terrainSurface; varying vec4 vTerrainData; varying float vTerrainSurface; varying vec3 vTerrainWorld;\n${shader.vertexShader}`.replace('#include <begin_vertex>', '#include <begin_vertex>\n vTerrainData = terrainData; vTerrainSurface = terrainSurface; vTerrainWorld = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+      shader.fragmentShader = `uniform sampler2D uDirt; uniform sampler2D uMud; uniform sampler2D uGrass; uniform sampler2D uRock; uniform sampler2D uMoss; uniform sampler2D uAsphalt; uniform vec2 uTile; varying vec4 vTerrainData; varying float vTerrainSurface; varying vec3 vTerrainWorld;\n${shader.fragmentShader}`.replace('#include <map_fragment>', `vec2 terrainUv = vTerrainWorld.xz * uTile; vec3 dirtColor = texture2D(uDirt, terrainUv).rgb; vec3 grassColor = texture2D(uGrass, terrainUv * 0.92).rgb; vec3 mudColor = texture2D(uMud, terrainUv * 1.13).rgb; vec3 rockColor = texture2D(uRock, terrainUv * 0.8).rgb; vec3 mossColor = texture2D(uMoss, terrainUv * 0.63).rgb; vec3 asphaltColor = texture2D(uAsphalt, terrainUv * 0.7).rgb; vec3 terrainColor = mix(mix(grassColor, dirtColor, 0.42) * vTerrainData.x + mudColor * vTerrainData.y + rockColor * vTerrainData.z + mossColor * vTerrainData.w, asphaltColor, vTerrainSurface); diffuseColor.rgb *= terrainColor * 1.7; diffuseColor.rgb *= 1.0 - vTerrainData.y * 0.25;`);
+    };
+    this.terrainMat.needsUpdate = true;
     this.fog = new Fog(this.sky.horizon, 60, 240);
     this.scene.fog = this.fog;
     this.scene.add(this.hemi, this.sun, this.sun.target);
@@ -100,10 +125,12 @@ export class Game {
   private applyPreset(q: QualityPreset): void {
     this.preset = PRESETS[q];
     this.chunks.setRadius(this.preset.ringRadius);
+    this.props.setGrass(this.preset.grass);
     const far = this.preset.ringRadius * 64 + 8;
     this.fog.near = far * 0.3;
     this.fog.far = far;
     this.sun.castShadow = this.preset.shadows;
+    this.bloomPass.enabled = this.preset.bloom;
     if (this.sun.shadow.mapSize.x !== this.preset.shadowMapSize) {
       this.sun.shadow.mapSize.set(this.preset.shadowMapSize, this.preset.shadowMapSize);
       this.sun.shadow.map?.dispose();
@@ -120,13 +147,15 @@ export class Game {
     const w = Math.max(1, this.container.clientWidth);
     const h = Math.max(1, this.container.clientHeight);
     this.renderer.setSize(w, h, false);
+    this.composer.setSize(w, h);
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
   }
 
   private resetCar(): void {
     const v = this.vehicle;
-    v.placeAt(v.pos.x, v.pos.z, v.yaw);
+    nearestRoadPoint(v.pos.x, v.pos.z, this.resetPoint);
+    v.placeAt(this.resetPoint.x, this.resetPoint.z, this.resetPoint.yaw);
   }
 
   private readonly frame = (dt: number): void => {
@@ -160,7 +189,7 @@ export class Game {
     this.sun.position.copy(cp).addScaledVector(this.sky.sunDir, 140);
     this.sun.target.position.copy(cp);
     this.sun.target.updateMatrixWorld();
-    this.renderer.render(this.scene, this.camera);
+    this.composer.render();
 
     this.hudTimer += dt;
     if (this.hudTimer >= 0.1) {
@@ -172,7 +201,8 @@ export class Game {
         boost: v.boost,
         boostActive: v.boosting,
         boostLocked: v.boostLocked,
-        surface: v.surface,
+         surface: v.surface,
+         biome: biomeAt(v.pos.x, v.pos.z),
         fps: Math.round(this.adaptive.fps),
         resScale: this.adaptive.scale,
         camera: this.rig.mode,
@@ -192,6 +222,7 @@ export class Game {
     this.terrainMat.dispose();
     this.sun.shadow.map?.dispose();
     this.renderer.dispose();
+    this.composer.dispose();
     this.renderer.domElement.remove();
   }
 }

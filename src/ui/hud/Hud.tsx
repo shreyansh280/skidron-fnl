@@ -3,7 +3,7 @@ import { motion } from 'framer-motion';
 import { useEffect, useState } from 'react';
 import { useHud } from '../../store/hud';
 import { IDLE_RPM, REDLINE_RPM } from '../../vehicle/physics';
-import { SURFACE_LABEL } from '../../world/terrain';
+import { BIOME_LABEL, SURFACE_LABEL } from '../../world/terrain';
 
 const spring = { type: 'spring', stiffness: 240, damping: 26 } as const;
 
@@ -43,6 +43,7 @@ export function Hud() {
   const speed = useHud((s) => s.speedKmh);
   const gear = useHud((s) => s.gear);
   const surface = useHud((s) => s.surface);
+  const biome = useHud((s) => s.biome);
   const fps = useHud((s) => s.fps);
   const camera = useHud((s) => s.camera);
   const [hint, setHint] = useState(true);
@@ -56,7 +57,7 @@ export function Hud() {
     <div className="pointer-events-none absolute inset-0">
       <motion.div className="absolute left-5 top-5 flex items-center gap-3" initial={{ opacity: 0, y: -12 }} animate={{ opacity: 1, y: 0 }} transition={spring}>
         <div className="glass glass-chip px-4 py-2 font-display text-[11px] tracking-[0.28em]">APEX HORIZON</div>
-        <div className="glass glass-chip px-3 py-2 text-[11px] font-medium uppercase tracking-[0.18em] text-ink/70">Whisperpine Forest</div>
+        <div className="glass glass-chip px-3 py-2 text-[11px] font-medium uppercase tracking-[0.18em] text-ink/70">{BIOME_LABEL[biome]}</div>
       </motion.div>
 
       <motion.div className="absolute right-5 top-5 flex gap-2" initial={{ opacity: 0, y: -12 }} animate={{ opacity: 1, y: 0 }} transition={{ ...spring, delay: 0.08 }}>

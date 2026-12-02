@@ -49,7 +49,7 @@ export function PauseMenu() {
                 Reset car
               </motion.button>
               <motion.div variants={item} className="mt-3">
-                <div className="mb-2 text-[10px] font-semibold uppercase tracking-[0.22em] text-ink/50">Quality</div>
+                <div className="mb-2 text-[10px] font-semibold uppercase tracking-[0.22em] text-ink/50">Quality · AA on reload</div>
                 <div className="grid grid-cols-3 gap-1 rounded-[14px] bg-ink/5 p-1">
                   {QUALITIES.map((q) => (
                     <button

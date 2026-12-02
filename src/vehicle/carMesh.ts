@@ -1,6 +1,6 @@
 // Procedural Trail Hatch mesh (merged, 5 materials) + instanced wheels; syncs to interpolated physics pose.
 import {
-  BoxGeometry, CylinderGeometry, ExtrudeGeometry, Group, InstancedMesh, Matrix4, Mesh, MeshStandardMaterial,
+  BoxGeometry, CylinderGeometry, ExtrudeGeometry, Group, InstancedMesh, Matrix4, Mesh, MeshPhysicalMaterial, MeshStandardMaterial,
   Quaternion, Shape, Vector3, type BufferGeometry, type Material,
 } from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
@@ -78,7 +78,7 @@ function wheelGeometry(): BufferGeometry {
 export class CarView {
   readonly root = new Group();
   readonly wheels: InstancedMesh;
-  readonly paint: MeshStandardMaterial;
+  readonly paint: MeshPhysicalMaterial;
   private readonly body: Mesh;
   private readonly materials: Material[];
   private readonly m = new Matrix4();
@@ -88,7 +88,7 @@ export class CarView {
   private readonly one = new Vector3(1, 1, 1);
 
   constructor(def: CarDef, paint: string | null) {
-    this.paint = new MeshStandardMaterial({ color: paint ?? def.paint, metalness: 0.2, roughness: 0.34 });
+    this.paint = new MeshPhysicalMaterial({ color: paint ?? def.paint, metalness: 0.2, roughness: 0.28, clearcoat: 0.65, clearcoatRoughness: 0.16 });
     const glass = new MeshStandardMaterial({ color: '#18212c', metalness: 0.4, roughness: 0.12 });
     const trim = new MeshStandardMaterial({ color: '#16181c', roughness: 0.75 });
     const head = new MeshStandardMaterial({ color: '#ffffff', emissive: '#fff4dc', emissiveIntensity: 1.6 });
